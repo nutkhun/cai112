@@ -1,0 +1,33 @@
+name: Build Blackhole Timer for Android
+
+on:
+  push:
+    paths: ['mobile-app/**', 'windows-app/src/**', 'windows-app/scripts/icon.html', '.github/workflows/android-app.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile-app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      # The web app, the notification sounds, then the debug APK (installable without the Play Store).
+      - run: npm run android:apk
+      - run: mv android/app/build/outputs/apk/debug/app-debug.apk BlackholeTimer-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlackholeTimer-android
+          path: mobile-app/BlackholeTimer-android.apk
+          retention-days: 30

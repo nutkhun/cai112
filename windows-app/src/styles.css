@@ -266,6 +266,20 @@ select option, select optgroup { background: #141828; color: #fff; }
 .actions { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .actions .chip { min-width: 190px; justify-content: center; height: 36px; font-size: 14px; }
 
+/* Phones and tablets: the layout is scaled to fit the screen (app.js sets --zoom and top). */
+#safe-area { position: fixed; visibility: hidden; pointer-events: none;
+  padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
+.mobile { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; touch-action: manipulation;
+          overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+.mobile #app { position: absolute; left: 50%; top: 0; margin: 0;
+               transform-origin: top center; transform: translateX(-50%) scale(var(--zoom, 1)); }
+.mobile .titlebar { -webkit-app-region: no-drag; }
+.mobile .step { color: rgba(255, 255, 255, 0.55); }           /* no hover on touch screens */
+.mobile .tab.selected .remove { display: inline-flex; }
+.mobile .tab .remove { font-size: 12px; padding: 4px; margin: -4px -6px -4px 0; }
+.mobile .capsule:hover, .mobile .badge:hover, .mobile .orb:hover { transform: none; }
+
 @keyframes appear { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
 @keyframes swing { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
 @keyframes beat { 30% { transform: scale(1.1); } }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <canvas id="c"></canvas>
 <script>
-function drawIcon(size, { withText = true, tile = true } = {}) {
+function drawIcon(size, { withText = true, tile = true, background = true } = {}) {
   const canvas = document.getElementById('c');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
@@ -20,7 +20,9 @@ function drawIcon(size, { withText = true, tile = true } = {}) {
   };
 
   // Rounded tile (the body fills more of the canvas than on macOS, as Windows icons do).
-  const inset = tile ? 40 : 0, corner = 200;
+  // tile: false fills the whole square (phones cut their own icon shape);
+  // background: false leaves only the eclipse and words, on transparency.
+  const inset = tile ? 40 : 0, corner = tile ? 200 : 0;
   const x0 = inset, y0 = inset, w = 1024 - 2 * inset;
   const roundedTile = () => {
     ctx.beginPath();
@@ -38,7 +40,7 @@ function drawIcon(size, { withText = true, tile = true } = {}) {
   bg.addColorStop(0, rgba(0.06, 0.09, 0.18));
   bg.addColorStop(1, rgba(0.01, 0.015, 0.04));
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1024, 1024);
+  if (background) ctx.fillRect(0, 0, 1024, 1024);
 
   // Eclipse
   const cx = 512, cy = 512, radius = 250;

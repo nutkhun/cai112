@@ -4,6 +4,16 @@
 
   const $ = (selector) => document.querySelector(selector);
   const desktop = window.desktop || null;  // Electron bridge (absent in a plain browser)
+  const alerts = window.NativeAlerts || null;  // phone/tablet notifications (see native.js)
+  // Phones and tablets (or ?mobile in a browser, for testing the layout).
+  const mobile = Boolean(alerts) || /[?&]mobile\b/.test(location.search);
+  if (mobile) document.body.classList.add('mobile');
+  const WEBSITE = 'https://claude101.getworkdone.space';
+  // Phone notifications are set a second after the real moment, so that while the app is open
+  // it goes off first and cancels them. Anything more than LATE_MS overdue happened while the
+  // app was asleep: the phone already rang, so the app doesn't ring again.
+  const NOTIFY_DELAY_MS = 1000;
+  const LATE_MS = 5000;
 
   const PRESETS = [['1m', 60, '1 min'], ['5m', 300, '5 min'], ['10m', 600, '10 min'],
                    ['15m', 900, '15 min'], ['25m', 1500, '25 min'], ['1h', 3600, '1 hour']];
@@ -33,9 +43,11 @@
 
   // MARK: Timers
 
+  let nextNid = 1;  // small number per timer, for its notification ids
   function newTimer() {
     return {
       id: (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()),
+      nid: nextNid++,
       label: '', h: 0, m: 5, s: 0,
       state: 'idle',          // idle | running | paused | finished
       remaining: 0, total: 0, endAt: 0, lastDuration: 0,
@@ -142,8 +154,9 @@
     t.alarm = null;
   }
 
-  function remind(t, offset) {
+  function remind(t, offset, late = false) {
     silence(t);
+    if (late) { changed(); return; }  // the phone already showed it
     const length = settings.reminderLength;
     if (length > 0) {
       t.ringing = true;
@@ -155,18 +168,19 @@
     } else {
       Sounds.play(settings.sound, 'reminder', 0.75);
     }
-    notify(timeLeftText(offset), warningBody(t));
+    if (!alerts) notify(timeLeftText(offset), warningBody(t));
     changed();
   }
 
   function finish(t) {
     silence(t);
+    const late = Boolean(alerts) && Date.now() - t.endAt > LATE_MS;
     t.remaining = 0;
     t.state = 'finished';
-    t.finishedAt = Date.now();
+    t.finishedAt = late ? t.endAt : Date.now();
     t.pending = [];
-    t.alarm = Sounds.loop(settings.sound, 'alarm', { until: Date.now() + MAX_ALARM_MS });
-    notify(finishedTitle(t), finishedMessage(t));
+    if (!late) t.alarm = Sounds.loop(settings.sound, 'alarm', { until: Date.now() + MAX_ALARM_MS });
+    if (!alerts) notify(finishedTitle(t), finishedMessage(t));
     if (desktop) desktop.attention();
     queueAlert(t);
     changed();
@@ -190,7 +204,8 @@
       if (due.length) {
         t.pending = t.pending.filter((o) => !due.includes(o));
         due.forEach((o) => t.fired.add(o / 60));
-        remind(t, Math.min(...due));
+        const offset = Math.min(...due);
+        remind(t, offset, Boolean(alerts) && now - (t.endAt - offset * 1000) > LATE_MS);
       }
     }
     renderTabs();
@@ -231,10 +246,62 @@
     if (i >= 0) { alertQueue.splice(i, 1); showAlert(); }
   }
 
+  // MARK: Phones and tablets: notifications, and timers kept when the app is closed
+
+  /** The notifications that should be waiting for the running timers. */
+  function scheduleAlerts() {
+    const now = Date.now();
+    const tone = Sounds.isVoice(settings.sound) ? 'Glass' : settings.sound;
+    const list = [];
+    for (const t of timers) {
+      if (t.state !== 'running') continue;
+      const base = t.nid * 100;
+      const end = Math.round(t.endAt) + NOTIFY_DELAY_MS;
+      list.push({ id: base, at: end, title: finishedTitle(t), body: finishedMessage(t), kind: 'alarm', tone });
+      [...t.pending].sort((a, b) => b - a).forEach((offset, i) => {
+        const at = end - offset * 1000;
+        if (at > now) list.push({ id: base + 1 + i, at, title: timeLeftText(offset), body: warningBody(t), kind: 'reminder', tone });
+      });
+    }
+    alerts.schedule(list);
+  }
+
+  const TIMERS_KEY = 'blackhole.timers';
+  const KEPT = ['id', 'nid', 'label', 'h', 'm', 's', 'state', 'remaining', 'total', 'endAt', 'lastDuration', 'pending', 'finishedAt'];
+
+  function saveTimers() {
+    try {
+      const saved = timers.map((t) => {
+        const copy = { fired: [...t.fired] };
+        for (const key of KEPT) copy[key] = t[key];
+        return copy;
+      });
+      localStorage.setItem(TIMERS_KEY, JSON.stringify({ selectedId, timers: saved }));
+    } catch { /* not essential */ }
+  }
+
+  /** Brings back the timers from last time (the phone may have closed the app meanwhile). */
+  function restoreTimers() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(TIMERS_KEY)); } catch { /* start fresh */ }
+    if (!data || !Array.isArray(data.timers) || !data.timers.length) return;
+    timers.length = 0;
+    for (const saved of data.timers) {
+      const t = newTimer();
+      for (const key of KEPT) if (saved[key] !== undefined) t[key] = saved[key];
+      t.fired = new Set(saved.fired || []);
+      timers.push(t);
+    }
+    nextNid = Math.max(...timers.map((t) => t.nid || 0)) + 1;
+    selectedId = timers.some((t) => t.id === data.selectedId) ? data.selectedId : timers[0].id;
+    for (const t of timers) if (t.state === 'finished') queueAlert(t);
+  }
+
   // MARK: Rendering
 
   let renderQueued = false;
   function changed() {
+    if (alerts) { scheduleAlerts(); saveTimers(); }
     if (renderQueued) return;
     renderQueued = true;
     requestAnimationFrame(() => { renderQueued = false; render(); });
@@ -385,8 +452,10 @@
   // MARK: Animation (stars, eclipse, aurora)
 
   const dpr = () => window.devicePixelRatio || 1;
-  function fit(canvas, width, height) {
-    const ratio = dpr();
+  // On phones and tablets the whole layout is scaled to fit the screen (see fitToScreen).
+  let zoom = 1;
+  function fit(canvas, width, height, scale = 1) {
+    const ratio = dpr() * scale;
     if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -394,6 +463,21 @@
     const ctx = canvas.getContext('2d');
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     return ctx;
+  }
+
+  /** Phones and tablets: scale the 420-wide layout to fill the screen, inside the safe area. */
+  function fitToScreen() {
+    if (!mobile) return;
+    if (document.activeElement && document.activeElement.matches('input')) return;  // keyboard is up
+    const inset = getComputedStyle($('#safe-area'));
+    const top = parseFloat(inset.paddingTop) || 0;
+    const bottom = parseFloat(inset.paddingBottom) || 0;
+    const app = $('#app');
+    const height = app.offsetHeight;
+    const room = window.innerHeight - top - bottom;
+    zoom = Math.min(window.innerWidth / 420, room / height, 1.6);
+    app.style.setProperty('--zoom', String(zoom));
+    app.style.top = `${top + Math.max(0, (room - height * zoom) / 2)}px`;
   }
 
   const starsCanvas = $('#stars');
@@ -440,14 +524,14 @@
       window.innerWidth, window.innerHeight, { center, time, travel: anim.travel, speed, hole });
 
     if (!running) {
-      Visuals.drawAurora(fit(auroraCanvas, 380, 380), 380, time);
+      Visuals.drawAurora(fit(auroraCanvas, 380, 380, zoom), 380, time);
       return;
     }
 
     const breath = (Math.sin(time * 2.4) + 1) / 2;
     const dim = t.state === 'paused' ? 0.35 + 0.35 * breath : 1;
     const pal = Visuals.palette(elapsed, t.state === 'paused' ? 0.75 : 0);
-    Visuals.drawEclipse(fit(eclipseCanvas, 380, 380), 380, {
+    Visuals.drawEclipse(fit(eclipseCanvas, 380, 380, zoom), 380, {
       time, wavePhase: anim.wave, breathPhase: anim.breath, progress,
       palette: pal, intensity: dim * (1 - 0.8 * hole), marks: marksFor(t),
     });
@@ -596,7 +680,10 @@
       preview = Sounds.play(settings.sound, 'alarm', 1);
     });
 
-    $('#badge').addEventListener('click', () => { if (desktop) desktop.openWebsite(); });
+    $('#badge').addEventListener('click', () => {
+      if (desktop) desktop.openWebsite();
+      else if (alerts) alerts.openWebsite(WEBSITE);
+    });
 
     $('#alert-stop').addEventListener('click', () => answerAlert('stop'));
     $('#alert-snooze').addEventListener('click', () => answerAlert('snooze'));
@@ -659,10 +746,22 @@
 
   // MARK: Start up
 
+  if (alerts) {
+    restoreTimers();
+    scheduleAlerts();
+    alerts.prepare();
+    alerts.onForeground(() => { scheduleAlerts(); changed(); });
+  }
   setupDigits();
   setupControls();
   Sounds.preload();
   render();
+  if (mobile) {
+    fitToScreen();
+    window.addEventListener('resize', fitToScreen);
+    document.addEventListener('focusout', () => setTimeout(fitToScreen, 300));
+    new ResizeObserver(fitToScreen).observe($('#app'));
+  }
   setInterval(updateTray, 1000);
   requestAnimationFrame(frame);
 })();

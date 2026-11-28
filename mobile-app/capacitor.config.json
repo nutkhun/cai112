@@ -1,0 +1,24 @@
+{
+  "appId": "com.cai112.blackholetimer",
+  "appName": "Blackhole Timer",
+  "webDir": "www",
+  "backgroundColor": "#05070d",
+  "android": {
+    "backgroundColor": "#05070d"
+  },
+  "ios": {
+    "backgroundColor": "#05070d",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_blackhole",
+      "iconColor": "#F2AD5C",
+      "presentationOptions": []
+    }
+  }
+}

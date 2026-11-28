@@ -1,0 +1,24 @@
+{
+  "name": "blackhole-timer-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blackhole Timer for iPhone, iPad and Android (Capacitor), sharing the web app in ../windows-app/src.",
+  "scripts": {
+    "web": "node scripts/sync-web.mjs",
+    "sounds": "node scripts/make-sounds.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "sync": "node scripts/sync-web.mjs && node scripts/make-sounds.mjs && cap sync",
+    "android:apk": "npm run sync -- android && cd android && ./gradlew assembleDebug",
+    "ios:open": "npm run sync -- ios && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.3.1",
+    "@capacitor/local-notifications": "^8.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3"
+  }
+}
